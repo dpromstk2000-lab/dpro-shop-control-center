@@ -1,0 +1,106 @@
+name: DPRO CC 製品一覧統合 R2
+on:
+  workflow_dispatch:
+    inputs:
+      apply:
+        description: '検査合格後にmainへ反映する（falseは検査のみ）'
+        required: true
+        type: boolean
+        default: false
+permissions:
+  contents: write
+concurrency:
+  group: dpro-cc-product-count-r1
+  cancel-in-progress: false
+jobs:
+  patch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Guarded catalog row integration
+        shell: bash
+        run: |
+          python3 - <<'PY_PATCH'
+          from pathlib import Path
+          import re
+          import subprocess
+          p=Path('app-ui-v2-phase2d-r1.js'); hp=Path('index.html')
+          s=p.read_text(encoding='utf-8'); h=hp.read_text(encoding='utf-8')
+          MARK='DPRO_CC_PRODUCT_CATALOG_UNIFIED_R2'
+          def once(t,a,b):
+              assert t.count(a)==1, f'Unexpected anchor ({t.count(a)}): {a[:120]}'
+              return t.replace(a,b,1)
+          if MARK not in s:
+              assert 'DPRO_CC_PRODUCT_COUNT_R1' in s
+              start=s.index('  function ccRenderSupplementalCatalog(rows){')
+              end=s.index('  function renderProductOverview(){',start)
+              assert s[start:end].count('productSupplementalBoard')==1
+              helper=r'''  // DPRO_CC_PRODUCT_CATALOG_UNIFIED_R2: display-only supplemental rows; no DB writes.
+            function ccSupplementalCatalogRow(x){
+              const link=(url,label)=>safeUrl(url)?`<a class="small-link" href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(label)}</a>`:"";
+              return `<tr class="cc-catalog-pending-row" data-catalog-pending="${escapeHtml(x.system_code)}"><td><strong>${x.product_number}</strong><br><span class="client-code">未登録</span></td><td><strong>${escapeHtml(x.product_name)}</strong><br><span class="client-code">${escapeHtml(x.system_code)}</span><br>${link(x.product_page_url,"製品ページ")} ${link(x.demo_url,"デモ")} ${link(x.official_url,"公式紹介")}</td><td>${escapeHtml(x.category)}</td><td>${pill("商用準備中","amber")}<br><span class="client-code">正式台帳未登録</span></td><td><span class="client-code">未評価</span></td><td>正式台帳登録・契約前検証</td><td><span class="client-code">登録後に編集可</span></td></tr>`;
+            }
+          '''
+              s=s[:start]+helper+s[end:]
+              start=s.index('  function renderProductCatalog(){'); end=s.index('  function renderProductStandard(){',start)
+              f=s[start:end]
+              f=once(f,'    ccRenderSupplementalCatalog(supplemental);','    const entries=[...rows.map(product=>({product,pending:false})),...supplemental.map(product=>({product,pending:true}))].sort((a,b)=>Number(a.product.product_number)-Number(b.product.product_number));')
+              f=once(f,'${rows.map(x=>`<tr>','${entries.map(({product:x,pending})=>pending?ccSupplementalCatalogRow(x):`<tr>')
+              s=s[:start]+f+s[end:]
+              s=once(s,'${x.product_name} ${ccProductDisplayName(x)} ${ccProductSalesNote(x)} ${x.system_code} ${x.product_code}', '${x.product_number} ${x.product_name} ${ccProductDisplayName(x)} ${ccProductSalesNote(x)} ${x.system_code} ${x.product_code}')
+              h=once(h,'<section id="productSupplementalBoard" class="panel" aria-live="polite" hidden></section>','')
+              h=once(h,'aria-label="正式製品台帳・スクロールして全件確認"','aria-label="全製品一覧・スクロールして全件確認"')
+              h=once(h,'app-ui-v2-phase2d-r1.js?v=CONTROL-CENTER-PRODUCT-COUNT-R1-20261130','app-ui-v2-phase2d-r1.js?v=CONTROL-CENTER-PRODUCT-CATALOG-UNIFIED-R2-20261130')
+              lines=h.splitlines(keepends=True)
+              h=''.join(l for l in lines if not re.match(r'^\s*(?:#productSupplementalBoard|\.cc-catalog-supp-)',l))
+              h=once(h,'    #productCatalogBoard td{font-size:12px;line-height:1.55}','    #productCatalogBoard td{font-size:12px;line-height:1.55}\n    #productCatalogBoard .cc-catalog-pending-row td{background:#fffcf5}')
+              p.write_text(s,encoding='utf-8'); hp.write_text(h,encoding='utf-8')
+          assert MARK in s and 'ccSupplementalCatalogRow(x)' in s
+          assert 'ccRenderSupplementalCatalog' not in s and 'productSupplementalBoard' not in h
+          assert 'CONTROL-CENTER-PRODUCT-CATALOG-UNIFIED-R2-20261130' in h
+          assert all(x in s for x in ['DPRO_CC_PRODUCT_COUNT_R1','DPRO_HAIR_SALON_DISTINCTION_R1','DPRO_CC_PAGES_INVENTORY_R2','function installClientDetailEditors(detail)','ccSupplementalFiltered(all)'])
+          changed=set(subprocess.check_output(['git','diff','--name-only'],text=True).splitlines())
+          assert changed <= {'app-ui-v2-phase2d-r1.js','index.html'},changed
+          print('PASS: unified table patch; previous features preserved; UI files only')
+          PY_PATCH
+      - name: Verify source and simulated table behavior
+        shell: bash
+        run: |
+          node --check app-ui-v2-phase2d-r1.js
+          node - <<'JS_QA'
+          const assert=require('node:assert/strict');
+          const s=require('node:fs').readFileSync('app-ui-v2-phase2d-r1.js','utf8');
+          const take=(a,b)=>{const i=s.indexOf(a),j=s.indexOf(b,i+1);assert(i>=0&&j>i);return s.slice(i,j)};
+          const code=[take('  const ccSupplementalProducts = [','  function renderProductOverview(){'),take('  function filteredProducts(){','  function capabilityDots(x){'),take('  function renderProductCatalog(){','  function renderProductStandard(){')].join('\n');
+          const run=new Function('assert',`const ui={productSearch:{value:''},productCategoryFilter:{value:'all'},productStatusFilter:{value:'all'},productResultCount:{},productCatalogBoard:{}};
+          const $=id=>ui[id];const state={product:{products:Array.from({length:55},(_,i)=>({product_number:i+1,system_code:'P'+(i+1),product_code:'P'+(i+1),product_name:'製品'+(i+1),category:'美容・健康',integration_status:'deferred_until_contract'})).reverse()},staff:{role_key:'owner_admin'}};
+          const escapeHtml=x=>String(x??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');const safeUrl=x=>String(x||'').startsWith('https://');const pill=(x,y)=>'<span>'+escapeHtml(x)+'</span>';const productIntegrationLabels={};const productStatusTone=()=>'';const capabilityDots=()=>'<span>確認項目</span>';const ccProductDisplayName=x=>x.product_name;const ccProductSalesNote=()=>'';const ccDemoWorkerInfo=()=>({workers:[]});let bound=0;const bindProductRowActions=()=>bound++;
+          ${code}
+          const html=()=>ui.productCatalogBoard.innerHTML;const nums=()=>[...html().matchAll(/<td><strong>([0-9]+)<[/]strong>/g)].map(m=>Number(m[1]));const pending=()=>[...html().matchAll(/data-catalog-pending="([^"]+)"/g)].map(m=>m[1]);
+          renderProductCatalog();assert.deepEqual(nums(),[...Array.from({length:55},(_,i)=>i+1),57,58,59]);assert.deepEqual(pending(),['MAINTENANCE','ORDER','CONSTRUCTION']);assert.equal((html().match(/<table>/g)||[]).length,1);assert.equal((html().match(/data-product-edit=/g)||[]).length,55);assert.equal((html().match(/data-product-manifest=/g)||[]).length,55);assert(!html().includes('data-product-edit="ORDER"'));assert(html().includes('商用準備中'));assert(html().includes('正式台帳未登録'));assert(html().includes('https://dpro-shop.com/order/demo.html'));assert.equal(bound,1);
+          ui.productStatusFilter.value='catalog_pending';renderProductCatalog();assert.deepEqual(nums(),[57,58,59]);assert(!html().includes('該当する製品はありません'));assert(!html().includes('data-product-edit='));
+          ui.productCategoryFilter.value='住まい・建築';renderProductCatalog();assert.deepEqual(nums(),[59]);
+          ui.productCategoryFilter.value='all';ui.productStatusFilter.value='all';ui.productSearch.value='58';renderProductCatalog();assert.deepEqual(nums(),[58]);
+          ui.productSearch.value='55';renderProductCatalog();assert.deepEqual(nums(),[55]);
+          ui.productSearch.value='no-match';renderProductCatalog();assert(html().includes('該当する製品はありません'));
+          ui.productSearch.value='';state.product.products.push({product_number:58,system_code:'ORDER',product_code:'ORDER',product_name:'受発注',category:'士業・企業支援',integration_status:'deferred_until_contract'});renderProductCatalog();assert.equal(nums().length,58);assert.deepEqual(pending(),['MAINTENANCE','CONSTRUCTION']);assert.equal(nums().filter(n=>n===58).length,1);assert(html().includes('data-product-edit="ORDER"'));assert.equal((html().match(/data-product-edit=/g)||[]).length,56);
+          state.staff.role_key='viewer';renderProductCatalog();assert(!html().includes('data-product-edit='));console.log('PASS: 58 rows, numeric order, one table, pending-only, category and number filters, empty state, deduplication, existing edit-role guard. Simulated DOM only.');`);
+          run(assert);
+          JS_QA
+          git diff --check
+          git diff --stat
+      - name: Commit verified source
+        if: ${{ inputs.apply == true }}
+        shell: bash
+        run: |
+          if git diff --quiet; then exit 0; fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -- app-ui-v2-phase2d-r1.js index.html
+          git commit -m 'DPRO CC: integrate pending products into numbered catalog table'
+          git push origin HEAD:main
