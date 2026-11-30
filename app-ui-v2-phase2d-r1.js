@@ -1448,11 +1448,37 @@ function canEditLineOperations() {
     state.product={summary:result.summary||{},products:result.products||[],standard:result.standard||{},policy:result.policy||{}};
     renderProductOverview();
   }
+  // DPRO_CC_PRODUCT_COUNT_R1: supplemental published products, never persisted as DB records.
+  const ccSupplementalProducts = [
+    {product_number:57,system_code:"MAINTENANCE",product_name:"設備保守・定期点検",category:"士業・企業支援",product_page_url:"https://dpromstk2000-lab.github.io/dpro-line-systems-site/maintenance.html",demo_url:"https://dpro-maintenance-r57-prod.dpromstk2000.workers.dev/try/",official_url:"https://dpro-shop.com/systems/maintenance.html"},
+    {product_number:58,system_code:"ORDER",product_name:"卸売受発注・担当者別管理",category:"士業・企業支援",product_page_url:"https://dpromstk2000-lab.github.io/dpro-line-systems-site/order.html",demo_url:"https://dpro-shop.com/order/demo.html",official_url:"https://dpro-shop.com/systems/order.html"},
+    {product_number:59,system_code:"CONSTRUCTION",product_name:"専門工事・現場管理",category:"住まい・建築",product_page_url:"https://dpromstk2000-lab.github.io/dpro-line-systems-site/systems/construction.html",demo_url:"https://dpromstk2000-lab.github.io/dpro-line-systems-site/demo-construction.html",official_url:"https://dpro-shop.com/systems/construction.html"}
+  ];
+  function ccSupplementalMissing(all=state.product.products||[]){
+    return ccSupplementalProducts.filter(x=>!all.some(y=>String(y.system_code||'').toUpperCase()===x.system_code));
+  }
+  function ccSupplementalFiltered(all=state.product.products||[]){
+    const q=String($("productSearch")?.value||"").trim().toLowerCase();
+    const cat=$("productCategoryFilter")?.value||"all", status=$("productStatusFilter")?.value||"all";
+    return ccSupplementalMissing(all).filter(x=>(status==="all"||status==="catalog_pending")&&(cat==="all"||x.category===cat)&&(!q||`${x.product_number} ${x.system_code} ${x.product_name} ${x.category} ${ccDemoWorkerInfo(x.system_code).workers.join(" ")}`.toLowerCase().includes(q)));
+  }
+  function ccRenderSupplementalCatalog(rows){
+    const board=$("productSupplementalBoard");if(!board)return;
+    board.hidden=!rows.length;
+    board.innerHTML=rows.length?`<h2 style="font-size:16px;margin:0 0 8px">商用準備中・正式台帳未登録（${rows.length}件）</h2><p style="margin:0 0 10px">公開サイト掲載を確認した製品です。正式台帳登録・FINAL LOCK・本番連動の完了とは区別します。</p><div class="cc-catalog-supp-grid">${rows.map(x=>`<article class="cc-catalog-supp-card"><span class="client-code">#${x.product_number} / ${escapeHtml(x.system_code)}</span><strong>${escapeHtml(x.product_name)}</strong><span>${escapeHtml(x.category)}｜商用準備中</span><div class="cc-catalog-supp-links"><a class="small-link" href="${escapeHtml(x.official_url)}" target="_blank" rel="noopener noreferrer">公式紹介</a><a class="small-link" href="${escapeHtml(x.product_page_url)}" target="_blank" rel="noopener noreferrer">製品ページ</a><a class="small-link" href="${escapeHtml(x.demo_url)}" target="_blank" rel="noopener noreferrer">LIVE DEMO</a></div></article>`).join("")}</div>`:"";
+  }
   function renderProductOverview(){
     const s=state.product.summary||{};
+    const registered=state.product.products||[], supplemental=ccSupplementalMissing(registered);
+    const knownCount=registered.length+supplemental.length;
+    const maxNumber=Math.max(0,...registered.map(x=>Number(x.product_number)||0),...supplemental.map(x=>x.product_number));
+    const has56=[...registered,...supplemental].some(x=>Number(x.product_number)===56);
+    const note=$("productCountNote");if(note)note.textContent=`確認済み ${knownCount}製品（正式台帳 ${registered.length}・台帳未登録 ${supplemental.length}）。最新確認番号 #${maxNumber}。${has56?"":"No.56は製品名・登録記録未特定のため集計外。"} 完成・FINAL LOCK・商用本番連動は別の指標です。`;
     const metrics=[
-      [s.catalog_products||0,"製品台帳","現行DPRO製品"],
-      [s.completed_products||0,"完成製品","標準製品の完成数・導入判定は別"],
+      [knownCount,"確認済み製品","正式台帳＋掲載確認済み"],
+      [registered.length,"正式台帳","登録済み製品"],
+      [supplemental.length,"商用準備・未登録","公開掲載済み・正式登録待ち"],
+      [s.completed_products||0,"台帳上の完成","FINAL LOCK・本番連動とは別"],
       [s.production_ready||0,"本番連動済み","GREEN基準実装"],
       [s.adapter_prepared||0,"事前準備済み","デモ・アダプター"],
       [s.on_contract||0,"契約時対応","一斉改修しない"],
@@ -1461,7 +1487,7 @@ function canEditLineOperations() {
       [s.priority_demos||0,"優先デモ","営業で使用"],
     ];
     $("productMetricGrid").innerHTML=metrics.map(([v,l,n])=>`<article class="metric-card ${l==="要確認"&&Number(v)>0?"danger":""}"><b>${v}</b><span>${l}</span><small>${n}</small></article>`).join("");
-    const categories=[...new Set(state.product.products.map(x=>x.category).filter(Boolean))];
+    const categories=[...new Set([...registered,...supplemental].map(x=>x.category).filter(Boolean))];
     const select=$("productCategoryFilter"), current=select.value;
     select.innerHTML='<option value="all">すべてのカテゴリ</option>'+categories.map(x=>`<option value="${escapeHtml(x)}">${escapeHtml(x)}</option>`).join("");
     if(categories.includes(current))select.value=current;
@@ -1506,11 +1532,12 @@ function canEditLineOperations() {
     const row=(x,info)=>`<tr><td><strong>${escapeHtml(ccProductDisplayName(x))}${ccProductSalesNote(x)?`<br><span class="client-code">${escapeHtml(ccProductSalesNote(x))}</span>`:""}</strong><br><span class="client-code">${escapeHtml(x.system_code)}</span></td><td>${ccDemoWorkerLinks(info)}</td><td>${pill(ccDemoWorkerLabels[info.kind],info.kind==='linked'||info.kind==='pages'?'green':info.kind==='source'?'blue':'amber')}</td><td>${escapeHtml(info.note)}<br><span class="client-code">${info.kind==='pages'?'公開DEMOは模擬API（ソース確認）。実操作未確認':info.kind==='linked'?'台帳上のDEMO接続。実操作未確認':'実際のDEMO接続は未確認'}</span></td><td>${safeUrl(x.demo_url)?`<a class="small-link" href="${escapeHtml(x.demo_url)}" target="_blank" rel="noopener noreferrer">LIVE DEMO</a>`:'—'}${x.default_repository&&/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(x.default_repository)?` <a class="small-link" href="https://github.com/${escapeHtml(x.default_repository)}" target="_blank" rel="noopener noreferrer">GitHub</a>`:''}</td></tr>`;
     board.innerHTML=`<p><strong>${escapeHtml(summary)}</strong></p><p>Cloudflare登録名の照合日：2026/11/30（89 Worker・12 Pagesプロジェクト）。Pagesは登録と公開先を確認したものを表示します。「ソース記載」「台帳既定」「名称候補」は公開DEMOの実接続を保証しません。DEMO専用・本番兼用・模擬APIは実動作確認後に区別します。Cloudflare管理リンクの動作はログイン環境で確認してください。</p><div class="table-wrap"><table><thead><tr><th>製品</th><th>Worker／Pages名・管理</th><th>確認根拠</th><th>補足</th><th>関連リンク</th></tr></thead><tbody>${rows.map(x=>row(x,ccDemoWorkerInfo(x.system_code))).join('')||'<tr><td colspan="5">該当する製品はありません。</td></tr>'}</tbody></table></div>`;
     const q=String($("productSearch")?.value||'').trim().toLowerCase();
-    const missing=['MAINTENANCE','ORDER','CONSTRUCTION'].filter(code=>!all.some(x=>x.system_code===code)).filter(code=>!q||`${code} ${ccDemoWorkerInfo(code).workers.join(' ')}`.toLowerCase().includes(q));
-    if(missing.length)board.insertAdjacentHTML('beforeend',`<div style="margin-top:20px"><h3>台帳未掲載の照合対象（参考）</h3><p>台帳登録・公開状態を変更していません。Workerの名称のみを示し、DEMOとは断定しません。</p><div class="table-wrap"><table><thead><tr><th>製品</th><th>Worker／Pages名・管理</th><th>確認根拠</th><th>補足</th><th>関連リンク</th></tr></thead><tbody>${missing.map(code=>row({system_code:code},ccDemoWorkerInfo(code))).join('')}</tbody></table></div></div>`);
+    const missing=ccSupplementalFiltered(all).map(x=>x.system_code);
+    if(missing.length)board.insertAdjacentHTML('beforeend',`<div style="margin-top:20px"><h3>台帳未掲載の照合対象（参考）</h3><p>台帳登録・公開状態を変更していません。Workerの名称のみを示し、DEMOとは断定しません。</p><div class="table-wrap"><table><thead><tr><th>製品</th><th>Worker／Pages名・管理</th><th>確認根拠</th><th>補足</th><th>関連リンク</th></tr></thead><tbody>${missing.map(code=>row(ccSupplementalProducts.find(x=>x.system_code===code),ccDemoWorkerInfo(code))).join('')}</tbody></table></div></div>`);
   }
   function renderProductCatalog(){
-    const rows=filteredProducts();$("productResultCount").textContent=`${rows.length}件を表示`;
+    const rows=filteredProducts(), supplemental=ccSupplementalFiltered();$("productResultCount").textContent=`正式台帳 ${rows.length}件＋未登録 ${supplemental.length}件`;
+    ccRenderSupplementalCatalog(supplemental);
     $("productCatalogBoard").innerHTML=`<table><thead><tr><th>No.</th><th>製品</th><th>カテゴリ</th><th>連動方針</th><th>対応項目</th><th>次の作業</th><th>操作</th></tr></thead><tbody>${rows.map(x=>`<tr><td><strong>${x.product_number}</strong><br><span class="client-code">${escapeHtml(x.product_code)}</span></td><td><strong>${escapeHtml(ccProductDisplayName(x))}</strong><br><span class="client-code">${escapeHtml(x.system_code)}</span>${ccProductSalesNote(x)?`<br><span class="client-code">${escapeHtml(ccProductSalesNote(x))}</span>`:""}${safeUrl(x.product_page_url)?`<br><a class="small-link" href="${escapeHtml(x.product_page_url)}" target="_blank" rel="noopener">製品ページ</a>`:""}${safeUrl(x.demo_url)?` <a class="small-link" href="${escapeHtml(x.demo_url)}" target="_blank" rel="noopener">デモ</a>`:""}</td><td>${escapeHtml(x.category)}</td><td>${pill(productIntegrationLabels[x.integration_status]||x.integration_status,productStatusTone(x.integration_status))}<br><span class="client-code">${x.integration_status==="not_assessed"?"連携・READY監査待ち":x.integration_status==="deferred_until_contract"?"契約時設定が必要":"状態を確認"}</span></td><td>${capabilityDots(x)}</td><td>${escapeHtml(x.next_action||"—")}</td><td><button class="infra-action" data-product-manifest="${escapeHtml(x.system_code)}">標準書</button>${["owner_admin","technical_admin"].includes(state.staff?.role_key)?` <button class="infra-action" data-product-edit="${escapeHtml(x.system_code)}">編集</button>`:""}</td></tr>`).join("")||'<tr><td colspan="7">該当する製品はありません。</td></tr>'}</tbody></table>`;
     bindProductRowActions();
   }
@@ -1556,7 +1583,7 @@ function canEditLineOperations() {
     contracts: ["契約・サービス", "契約内容の確認"],
     line: ["LINE公式運用", "配信・制作・承認・販促設定・対応履歴"],
     systems: ["DPROシステム", "接続・バージョン・稼働状態"],
-    products: ["製品・連動標準", "51製品台帳・共通アダプター・契約時適用"],
+    products: ["製品・連動標準", "製品台帳・商用準備・共通アダプター"],
     websites: ["ホームページ", "営業時間・休日・お知らせの公開連動"],
     tasks: ["タスク・確認待ち", "対応期限と回答待ち"],
     support: ["サポート案件", "問い合わせと技術対応"],

@@ -219,7 +219,7 @@ window.DPRO_CC_SHELL_V2_ACTIVE = true;
     if (!document.getElementById("view-products")) return false;
     if (document.querySelector('script[data-center4-product-features]')) return true;
     const script = document.createElement("script");
-    script.src = "./center4-product-features.js?v=CONTROL-CENTER-16-CENTER4";
+    script.src = "./center4-product-features.js?v=PRODUCT-COUNT-R1-20261130";
     script.dataset.center4ProductFeatures = "true";
     document.head.appendChild(script);
     return true;

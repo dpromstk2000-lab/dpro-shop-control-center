@@ -149,11 +149,11 @@
     const view=document.getElementById("view-products");
     if (!view) return;
     const desc=view.querySelector(".product-page-head p:not(.eyebrow)");
-    if (desc) desc.textContent="51管理対象を契約前にREADY監査し、契約後は顧客固有設定と本番準備へ進めます。";
+    if (desc) desc.textContent="登録済み製品・商用準備中・本番連動を区別して管理します。";
     const note=view.querySelector(".product-policy-note span");
     if (note) note.textContent="製品そのものは契約前READY監査で最新基準へ統一し、契約成立後は顧客固有の接続・設定・実機確認を行います。既存の本番準備ナビは維持します。";
     const catalog=view.querySelector('[data-product-tab="catalog"]');
-    if (catalog) catalog.textContent="51製品台帳";
+    if (catalog) catalog.textContent="製品台帳";
     const rollout=view.querySelector('[data-product-tab="rollout"]');
     if (rollout) rollout.textContent="契約後セットアップ";
   }
