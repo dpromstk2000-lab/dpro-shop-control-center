@@ -14,7 +14,7 @@
   <link rel="stylesheet" href="app.css">
   <script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script defer src="config.js?v=CONTROL-CENTER-MULTI-WORKER-R82-20261006"></script>
-  <script defer src="app-ui-v2-phase2d-r1.js?v=CONTROL-CENTER-DEMO-WORKER-INVENTORY-R1-20261130"></script>
+  <script defer src="app-ui-v2-phase2d-r1.js?v=CONTROL-CENTER-DEMO-PAGES-INVENTORY-R2-20261130"></script>
   <script defer src="control-center-infra-tabs-r81.js?v=CONTROL-CENTER-INFRA-TABS-R81-1-20261006"></script>
 </head>
 <body>
@@ -355,7 +355,7 @@
             </div>
           </section>
           <div class="product-toolbar">
-            <input id="productSearch" class="search-input" type="search" placeholder="製品名・コード・Worker名で検索">
+            <input id="productSearch" class="search-input" type="search" placeholder="製品名・コード・Worker・Pages名で検索">
             <select id="productCategoryFilter"><option value="all">すべてのカテゴリ</option></select>
             <select id="productStatusFilter"><option value="all">すべての連動状態</option><option value="production_ready">本番連動済み</option><option value="adapter_ready">アダプター準備済み</option><option value="demo_connected">デモ連動済み</option><option value="deferred_until_contract">契約時対応</option><option value="needs_review">要確認</option></select>
             <span id="productResultCount" class="result-count"></span>
