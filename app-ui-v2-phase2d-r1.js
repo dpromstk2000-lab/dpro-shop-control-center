@@ -544,7 +544,7 @@ window.DPRO_CC_NATIVE_DEEPLINK = true;
 
     const contactHtml = (detail.contacts || []).map((contact) => detailRecord(
       contact.display_name,
-      `${contact.title || contact.contact_type}・${contact.email || "メール未登録"}・${contact.phone || "電話未登録"}`,
+      `${contact.title || contact.contact_type}・${contact.email || "メール未登録"}・${contact.phone || "電話未登録"}・携帯 ${contact.metadata?.mobile_phone || "未登録"}`,
       contact.is_primary ? { text: "主担当", tone: "green" } : null,
     )).join("") || '<p class="empty-state">連絡先は未登録です。</p>';
 
@@ -602,18 +602,19 @@ window.DPRO_CC_NATIVE_DEEPLINK = true;
     $("clientDetail").innerHTML = `
       <section class="detail-hero"><div><span class="client-code">${escapeHtml(c.client_code)}</span><h1>${escapeHtml(c.display_name)}</h1><p>${escapeHtml(c.legal_name || c.trade_name || "法人・屋号未登録")}・次回確認 ${formatDate(c.next_review_on)}</p></div><div class="detail-tags">${pill(clientStatusLabels[c.status] || c.status)}${pill(ownerResponseLabels[c.owner_response_status] || c.owner_response_status)}${c.is_demo ? pill("DEMO") : ""}</div></section>
       <div class="detail-grid">
-        <section class="detail-section"><h2>基本情報</h2><dl class="definition-grid">
+        <section class="detail-section" id="ccClientBasic"><h2>基本情報</h2><dl class="definition-grid">
           <div class="definition"><dt>契約名義</dt><dd>${escapeHtml(c.contract_name || "未登録")}</dd></div>
           <div class="definition"><dt>優先度</dt><dd>${escapeHtml(priorityLabels[c.priority] || c.priority)}</dd></div>
           <div class="definition"><dt>メール</dt><dd>${escapeHtml(c.main_email || "未登録")}</dd></div>
-          <div class="definition"><dt>電話番号</dt><dd>${escapeHtml(c.main_phone || "未登録")}</dd></div>
+          <div class="definition"><dt>固定電話</dt><dd>${escapeHtml(c.main_phone || "未登録")}</dd></div>
+          <div class="definition"><dt>携帯電話（主担当）</dt><dd>${escapeHtml((detail.contacts || []).find(x => x.is_primary && x.status === "active")?.metadata?.mobile_phone || "未登録")}</dd></div>
           <div class="definition"><dt>契約開始</dt><dd>${formatDate(c.contract_started_on)}</dd></div>
           <div class="definition"><dt>契約終了</dt><dd>${formatDate(c.contract_ended_on)}</dd></div>
           <div class="definition"><dt>重要事項</dt><dd>${escapeHtml(c.important_note || "なし")}</dd></div>
           <div class="definition"><dt>内部メモ</dt><dd>${escapeHtml(c.internal_note || "なし")}</dd></div>
         </dl></section>
-        <section class="detail-section"><h2>拠点</h2><div class="record-list">${siteHtml}</div></section>
-        <section class="detail-section"><h2>担当者・連絡先</h2><div class="record-list">${contactHtml}</div></section>
+        <section class="detail-section" id="ccClientSites"><h2>拠点</h2><div class="record-list">${siteHtml}</div></section>
+        <section class="detail-section" id="ccClientContacts"><h2>担当者・連絡先</h2><div class="record-list">${contactHtml}</div></section>
         <section class="detail-section"><h2>契約・サービス</h2><div class="record-list">${contractHtml}</div></section>
         <section class="detail-section"><h2>LINE公式運用</h2><div class="record-list">${lineHtml}</div></section>
         <section class="detail-section"><h2>DPROシステム</h2><div class="record-list">${systemHtml}</div></section>
@@ -622,9 +623,76 @@ window.DPRO_CC_NATIVE_DEEPLINK = true;
         <section class="detail-section"><h2>サポート案件</h2><div class="record-list">${supportHtml}</div></section>
         <section class="detail-section full"><h2>技術接続情報</h2><div class="record-list">${technical}</div></section>
       </div>`;
-  }
+  installClientDetailEditors(detail);
+}
 
-  function canEditLineOperations() {
+// Use existing authenticated RLS; mobile is separate contact metadata.
+function installClientDetailEditors(detail) {
+  if (detail.client.is_demo || detail.client.archived_at || !["owner_admin","support","technical_admin"].includes(state.staff?.role_key)) return;
+  const field = (key,label,type="text",max=200) => ({key,label,type,max});
+  const basic=[field("main_phone","固定電話","tel",40),field("main_email","代表メール","email",254),field("internal_note","内部メモ","textarea",4000)];
+  const contacts=[field("display_name","担当者名"),field("email","担当者メール","email",254),field("phone","担当者電話","tel",40),field("mobile_phone","携帯電話","tel",20)];
+  const sites=[field("address","住所","text",500)];
+  const mount=(target,table,record,fields)=>{
+    if (!target || !record?.id || !record.updated_at) return;
+    const button=document.createElement("button");
+    button.type="button";button.className="mini-button";button.textContent="編集";target.appendChild(button);
+    button.addEventListener("click",()=>{
+      button.disabled=true;
+      const form=document.createElement("form");form.className="modal-form";form.style.marginTop="12px";
+      const inputs={};
+      fields.forEach(f=>{
+        const label=document.createElement("label");label.style.display="block";label.textContent=f.label;
+        const input=document.createElement(f.type==="textarea"?"textarea":"input");
+        if(f.type!=="textarea")input.type=f.type;
+        input.maxLength=f.max;input.style.width="100%";
+        input.value=f.key==="mobile_phone"?(record.metadata?.mobile_phone||""):(record[f.key]||"");
+        if(f.key==="display_name")input.required=true;
+        label.appendChild(input);form.appendChild(label);inputs[f.key]=input;
+      });
+      const message=document.createElement("p");message.setAttribute("role","status");
+      const save=document.createElement("button");save.type="submit";save.className="btn btn-primary";save.textContent="保存";
+      const cancel=document.createElement("button");cancel.type="button";cancel.className="btn btn-secondary";cancel.textContent="取消";
+      const actions=document.createElement("div");actions.className="modal-actions";actions.append(save,cancel);
+      form.append(message,actions);target.appendChild(form);
+      cancel.addEventListener("click",()=>{form.remove();button.disabled=false;});
+      form.addEventListener("submit",async event=>{
+        event.preventDefault();
+        if(!["owner_admin","support","technical_admin"].includes(state.staff?.role_key)){message.textContent="編集権限がありません。";return;}
+        const payload={};
+        for(const f of fields){
+          let value=inputs[f.key].value.trim();
+          if(f.key==="display_name"&&!value){message.textContent="担当者名を入力してください。";return;}
+          if(f.key==="mobile_phone"){
+            if(value){const digits=value.replace(/[\s-]/g,"");if(!/^0[6789]0\d{8}$/.test(digits)){message.textContent="携帯電話番号を確認してください（11桁）。";return;}value=digits.slice(0,3)+"-"+digits.slice(3,7)+"-"+digits.slice(7);}
+            if(value!==(record.metadata?.mobile_phone||"")){
+              if(!record.metadata||typeof record.metadata!=="object"||Array.isArray(record.metadata)){message.textContent="連絡先データを確認してください。";return;}
+              payload.metadata={...record.metadata};if(value)payload.metadata.mobile_phone=value;else delete payload.metadata.mobile_phone;
+            }
+          }else if(value!==(record[f.key]||"")){payload[f.key]=value||null;}
+        }
+        if(!Object.keys(payload).length){form.remove();button.disabled=false;return;}
+        save.disabled=true;cancel.disabled=true;message.textContent="保存中…";
+        try{
+          payload.updated_at=new Date().toISOString();payload.updated_by=state.staff.id;
+          let query=state.supabase.from(table).update(payload).eq("id",record.id).eq("updated_at",record.updated_at);
+          if(table!=="cc_clients")query=query.eq("client_id",detail.client.id);else query=query.eq("is_demo",false);
+          const {data,error}=await query.select("id").maybeSingle();
+          if(error)throw error;if(!data?.id)throw new Error("変更が保存されませんでした。画面を開き直して確認してください。");
+          message.textContent="保存しました。";await openClientDetail(detail.client.id);toast("顧客情報を保存しました。");
+        }catch(error){message.textContent=error.message||"保存できませんでした。";save.disabled=false;cancel.disabled=false;}
+      });
+      Object.values(inputs)[0]?.focus();
+    });
+  };
+  mount($("ccClientBasic"),"cc_clients",detail.client,basic);
+  const contactCards=$$("#ccClientContacts .record");
+  (detail.contacts||[]).forEach((record,i)=>{if(record.status==="active")mount(contactCards[i],"cc_contacts",record,contacts);});
+  const siteCards=$$("#ccClientSites .record");
+  (detail.sites||[]).forEach((record,i)=>{if(!record.is_demo&&!record.archived_at)mount(siteCards[i],"cc_sites",record,sites);});
+}
+
+function canEditLineOperations() {
     return ["owner_admin", "support", "technical_admin"].includes(state.staff?.role_key);
   }
 
