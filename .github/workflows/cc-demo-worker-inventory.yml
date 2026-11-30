@@ -1,0 +1,90 @@
+name: DPRO CC DEMO Worker一覧
+on:
+  workflow_dispatch:
+    inputs:
+      apply:
+        description: '検査合格後にmainへ反映する（falseは検査のみ）'
+        required: true
+        type: boolean
+        default: false
+permissions:
+  contents: write
+concurrency:
+  group: dpro-cc-demo-worker-inventory
+  cancel-in-progress: false
+jobs:
+  patch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Apply guarded patch
+        shell: bash
+        run: |
+          python3 - <<'PY_PATCH'
+          from pathlib import Path
+          import re
+          p=Path('app-ui-v2-phase2d-r1.js')
+          hp=Path('index.html')
+          s=p.read_text(encoding='utf-8')
+          h=hp.read_text(encoding='utf-8')
+          marker='DPRO_CC_DEMO_WORKER_INVENTORY_R1'
+          if marker in s:
+              assert 'product-panel-demo-workers' in h and 'productDemoWorkerBoard' in h, 'Incomplete prior patch'
+              print('Already applied')
+              raise SystemExit(0)
+          def replace_once(text,a,b):
+              assert text.count(a)==1, 'Unexpected source anchor: '+a[:100]
+              return text.replace(a,b,1)
+          worker_js='  // DPRO_CC_DEMO_WORKER_INVENTORY_R1: inventory snapshot, not live health or production certification.\n  const ccDemoWorkerInventory = {"PET_SALON":{"kind":"source","workers":["dpro-pet-salon-api","dpro-pet-salon-next-api"],"note":"config.js：2件の記載。DEMOで使用する方は要確認"},"VET":{"kind":"source","workers":["dpro-vet-qr-api"],"note":"config.js・製品台帳"},"BAKERY":{"kind":"source","workers":["dpro-bakery-catalog-api","dpro-bakery-wallet-api"],"note":"catalog.html：2件の記載"},"CAKE":{"kind":"source","workers":["dpro-cake-line-api"],"note":"config.js"},"EYE_SALON":{"kind":"candidate","workers":["dpro-eye-salon-line-api"],"note":"設定ファイルの接続先は未特定"},"NAIL":{"kind":"source","workers":["dpro-nail-line-api"],"note":"index.html"},"YOGA":{"kind":"catalog","workers":["yoga-liff-webhook"],"note":"製品台帳の既定Worker"},"GYM":{"kind":"source","workers":["dpro-gym-line-api"],"note":"config.js。dpro-gym-line-api-nextも現存、DEMOの利用先は要確認"},"SALON":{"kind":"source","workers":["dpro-salon-line-api"],"note":"salon-api3-common.js。共通認証Workerは別管理"},"HAIR":{"kind":"source","workers":["dpro-hair-salon-line-api"],"note":"config.js（member.htmlから参照）"},"ESTHE":{"kind":"source","workers":["dpro-esthe-relax-line-api"],"note":"member.html"},"SEITAI":{"kind":"source","workers":["dpro-seitai-line-api"],"note":"config.js"},"DENTAL":{"kind":"source","workers":["dpro-dental-qr-api"],"note":"config.js。dpro-dental-hybrid-apiも現存"},"IZAKAYA":{"kind":"review","workers":[],"note":"公開DEMOの専用JSにWorker URLを確認できず。模擬／実APIは未確定"},"TAKEOUT":{"kind":"source","workers":["dpro-takeout-line-api"],"note":"config.js"},"SCHOOL":{"kind":"source","workers":["dpro-school-line-api"],"note":"config.js"},"ESTATE":{"kind":"source","workers":["dpro-estate-line-api","dpro-estate-next4-api"],"note":"config.js：2件の記載。DEMOで使用する方は要確認"},"REFORM":{"kind":"source","workers":["dpro-reform-line-api"],"note":"config.js"},"CAR_SERVICE":{"kind":"candidate","workers":["line-shaken-liff"],"note":"Cloudflare名称照合のみ"},"REPAIR":{"kind":"source","workers":["dpro-repair-line-api"],"note":"index.html"},"CLEANING":{"kind":"candidate","workers":["dpro-cleaning-line-api"],"note":"Cloudflare名称照合のみ"},"DAYCARE":{"kind":"source","workers":["dpro-dayservice-line-api"],"note":"config.js"},"BTYPE":{"kind":"source","workers":["dpro-btype-line-api"],"note":"config.js"},"SHAROUSHI":{"kind":"source","workers":["dpro-consult-line-api"],"note":"config.js"},"TAX":{"kind":"source","workers":["dpro-tax-accounting-line-api"],"note":"config.js。公式体験デモがAPI利用するかは別途確認"},"FUNERAL":{"kind":"candidate","workers":["dpro-funeral-line-api"],"note":"Cloudflare名称照合のみ"},"BUYBACK":{"kind":"candidate","workers":["dpro-buyback-line-api"],"note":"Cloudflare名称照合のみ"},"USED_CAR":{"kind":"source","workers":["dpro-used-car-line-api"],"note":"config.js"},"PHOTO":{"kind":"source","workers":["dpro-photo-studio-line-api"],"note":"config.js"},"HOUSEKEEP":{"kind":"source","workers":["dpro-housekeep-line-api"],"note":"config.js"},"DISPOSAL":{"kind":"candidate","workers":["dpro-disposal-line-api"],"note":"Cloudflare名称照合のみ"},"GYOSEI":{"kind":"candidate","workers":["dpro-gyosei-permit-line-api"],"note":"Cloudflare名称照合のみ"},"CHOSASHI":{"kind":"source","workers":["dpro-chosashi-line-api"],"note":"config.js"},"YAKINIKU":{"kind":"candidate","workers":["dpro-yakiniku-line-api"],"note":"Cloudflare名称照合のみ"},"HOUKAGO":{"kind":"source","workers":["dpro-houkago-dayservice-line-api"],"note":"config.js"},"STAY":{"kind":"review","workers":["dpro-stay-line-api"],"note":"要確認：config.jsにGREEN用URL・事業所設定の記載あり。STAY Workerは名称候補のみ"},"SHIHO":{"kind":"source","workers":["dpro-shiho-inheritance-line-api"],"note":"config.js"},"FLOWER":{"kind":"candidate","workers":["dpro-flower-line-api"],"note":"Cloudflare名称照合のみ"},"COSMETICS":{"kind":"source","workers":["dpro-cosmetics-line-api"],"note":"config.js"},"HOMECARE":{"kind":"source","workers":["dpro-homecare-family-line-api"],"note":"config.js"},"WELFARE_EQUIPMENT":{"kind":"source","workers":["dpro-welfare-equipment-line-api"],"note":"config.js"},"CARETAXI":{"kind":"source","workers":["dpro-caretaxi-line-api"],"note":"config.js"},"WELFARE_SHUTTLE":{"kind":"source","workers":["dpro-welfare-shuttle-line-api"],"note":"config.js"},"HAISHOKU":{"kind":"source","workers":["dpro-senior-meal-delivery-line-api"],"note":"config.js"},"SODAN":{"kind":"source","workers":["dpro-sodan-line-api"],"note":"config.js"},"NURSING":{"kind":"source","workers":["dpro-home-nursing-line-api"],"note":"config.js"},"CAREPLAN":{"kind":"source","workers":["dpro-careplan-line-api"],"note":"config.js"},"GAKUDO":{"kind":"source","workers":["dpro-gakudo-line-api"],"note":"config.js"},"GREEN":{"kind":"linked","workers":["dpro-green-rental-line-api"],"note":"管理台帳：environment=demo、active。config.jsも一致"},"SALESNAVI":{"kind":"review","workers":["dpro-salesnavi-demo-api","dpro-salesnavi-api-dev"],"note":"台帳既定 dpro-salesnavi-api は現存一覧なし。DEMO実接続は要確認"},"MEDICAL":{"kind":"source","workers":["dpro-medical-core"],"note":"config.js・製品台帳"},"VISIT_AHAKI":{"kind":"source","workers":["dpro-visit-ahaki-core"],"note":"config.js・製品台帳"},"LANDSCAPE_EXTERIOR":{"kind":"catalog","workers":["dpro-landscape-exterior-core"],"note":"製品台帳の既定Worker"},"DPRO_PEST_ENV":{"kind":"source","workers":["dpro-pest-env-core"],"note":"config.js・製品台帳"},"CLINIC_SHUTTLE":{"kind":"source","workers":["dpro-clinic-shuttle-line-api"],"note":"config.js・製品台帳・公開記録"},"MAINTENANCE":{"kind":"review","workers":["dpro-maintenance-r57-prod","dpro-maintenance-r57-qa-20261113"],"note":"台帳未掲載（#57）。本番・QAの名称候補。公開DEMO接続未確認"},"ORDER":{"kind":"review","workers":["dpro-order-api","dpro-order-r58n-qa-api","dpro-order-r58d-auth-readonly-probe"],"note":"台帳未掲載（#58）。本番候補・QA・検証用。公開DEMO接続未確認"},"CONSTRUCTION":{"kind":"review","workers":["dpro-construction-r3g-staging","dpro-construction-r5c-ui-isolated"],"note":"台帳未掲載（#59）。staging・隔離UI用の名称。公開DEMO接続未確認"}};\n  const ccDemoWorkerLabels = {linked:"DEMO台帳登録",source:"ソース記載",catalog:"台帳既定",candidate:"名称候補",review:"要確認"};\n  function ccDemoWorkerInfo(code){\n    return Object.prototype.hasOwnProperty.call(ccDemoWorkerInventory,code) ? ccDemoWorkerInventory[code] : {kind:"review",workers:[],note:"照合記録なし"};\n  }\n  function ccDemoWorkerLinks(info){\n    if(!info.workers.length) return \'<span class="client-code">未特定</span>\';\n    return info.workers.map(name => {\n      if(!/^[a-z0-9-]+$/.test(name))return \'\';\n      const dashboard = \'https://dash.cloudflare.com/?to=/:account/workers/services/view/\'+encodeURIComponent(name)+\'/production\';\n      return `<div style="margin:4px 0;overflow-wrap:anywhere"><strong>${escapeHtml(name)}</strong><br><a class="small-link" href="${escapeHtml(dashboard)}" target="_blank" rel="noopener noreferrer">Cloudflare管理</a></div>`;\n    }).join(\'\');\n  }\n  function renderDemoWorkerInventory(){\n    const board=$("productDemoWorkerBoard");if(!board)return;\n    const all=state.product.products||[];\n    const rows=filteredProducts();\n    const counts=all.reduce((a,x)=>{const kind=ccDemoWorkerInfo(x.system_code).kind;a[kind]=(a[kind]||0)+1;return a;},{});\n    const summary=Object.keys(ccDemoWorkerLabels).map(k=>`${ccDemoWorkerLabels[k]} ${counts[k]||0}件`).join(\' ／ \');\n    const row=(x,info)=>`<tr><td><strong>${escapeHtml(x.product_name||x.system_code)}</strong><br><span class="client-code">${escapeHtml(x.system_code)}</span></td><td>${ccDemoWorkerLinks(info)}</td><td>${pill(ccDemoWorkerLabels[info.kind],info.kind===\'linked\'?\'green\':info.kind===\'source\'?\'blue\':\'amber\')}</td><td>${escapeHtml(info.note)}<br><span class="client-code">${info.kind===\'linked\'?\'台帳上のDEMO接続。実操作未確認\':\'実際のDEMO接続は未確認\'}</span></td><td>${safeUrl(x.demo_url)?`<a class="small-link" href="${escapeHtml(x.demo_url)}" target="_blank" rel="noopener noreferrer">LIVE DEMO</a>`:\'—\'}${x.default_repository&&/^[A-Za-z0-9_.-]+\\/[A-Za-z0-9_.-]+$/.test(x.default_repository)?` <a class="small-link" href="https://github.com/${escapeHtml(x.default_repository)}" target="_blank" rel="noopener noreferrer">GitHub</a>`:\'\'}</td></tr>`;\n    board.innerHTML=`<p><strong>${escapeHtml(summary)}</strong></p><p>Cloudflare登録名の照合日：2026/11/30（89 Worker）。「ソース記載」「台帳既定」「名称候補」は公開DEMOの実接続を保証しません。DEMO専用・本番兼用・模擬APIは実動作確認後に区別します。Cloudflare管理リンクの動作はログイン環境で確認してください。</p><div class="table-wrap"><table><thead><tr><th>製品</th><th>Worker名・管理</th><th>確認根拠</th><th>補足</th><th>関連リンク</th></tr></thead><tbody>${rows.map(x=>row(x,ccDemoWorkerInfo(x.system_code))).join(\'\')||\'<tr><td colspan="5">該当する製品はありません。</td></tr>\'}</tbody></table></div>`;\n    const q=String($("productSearch")?.value||\'\').trim().toLowerCase();\n    const missing=[\'MAINTENANCE\',\'ORDER\',\'CONSTRUCTION\'].filter(code=>!all.some(x=>x.system_code===code)).filter(code=>!q||`${code} ${ccDemoWorkerInfo(code).workers.join(\' \')}`.toLowerCase().includes(q));\n    if(missing.length)board.insertAdjacentHTML(\'beforeend\',`<div style="margin-top:20px"><h3>台帳未掲載の照合対象（参考）</h3><p>台帳登録・公開状態を変更していません。Workerの名称のみを示し、DEMOとは断定しません。</p><div class="table-wrap"><table><thead><tr><th>製品</th><th>Worker名・管理</th><th>確認根拠</th><th>補足</th><th>関連リンク</th></tr></thead><tbody>${missing.map(code=>row({system_code:code},ccDemoWorkerInfo(code))).join(\'\')}</tbody></table></div></div>`);\n  }\n'
+          s=replace_once(s,'  function renderProductCatalog(){',worker_js+'  function renderProductCatalog(){')
+          s=replace_once(s,'renderProductCatalog();renderProductStandard();renderProductRollout();switchProductTab(state.productTab);','renderProductCatalog();renderProductStandard();renderProductRollout();renderDemoWorkerInventory();switchProductTab(state.productTab);')
+          s=replace_once(s,'${x.product_name} ${x.system_code} ${x.product_code}`.toLowerCase().includes(q)','${x.product_name} ${x.system_code} ${x.product_code} ${ccDemoWorkerInfo(x.system_code).workers.join(" ")}`.toLowerCase().includes(q)')
+          s=replace_once(s,'()=>{renderProductCatalog();renderProductRollout();});','()=>{renderProductCatalog();renderProductRollout();renderDemoWorkerInventory();});')
+          h=replace_once(h,'<button class="product-tab active" type="button" data-product-tab="catalog">51製品台帳</button>','<button class="product-tab active" type="button" data-product-tab="catalog">製品台帳</button>\n            <button class="product-tab" type="button" data-product-tab="demo-workers">DEMO Worker一覧</button>')
+          h=replace_once(h,'<section id="product-panel-standard" class="product-panel hidden">','<section id="product-panel-demo-workers" class="product-panel hidden"><article class="panel"><div class="panel-head"><div><h2>DEMO Worker一覧</h2><p>製品とWorkerの照合情報。本番顧客環境とは区別します。</p></div><a class="btn btn-secondary" href="https://dash.cloudflare.com/" target="_blank" rel="noopener noreferrer">Cloudflareを開く</a></div><div id="productDemoWorkerBoard" aria-live="polite"></div></article></section>\n          <section id="product-panel-standard" class="product-panel hidden">')
+          h=replace_once(h,'placeholder="製品名・システムコードで検索"','placeholder="製品名・コード・Worker名で検索"')
+          h,n=re.subn(r'(app-ui-v2-phase2d-r1\.js\?v=)[^"\s]+',r'\g<1>CONTROL-CENTER-DEMO-WORKER-INVENTORY-R1-20261130',h)
+          assert n==1,'Script reference not unique'
+          p.write_text(s,encoding='utf-8')
+          hp.write_text(h,encoding='utf-8')
+          PY_PATCH
+      - name: Verify complete source and change scope
+        shell: bash
+        run: |
+          node --check app-ui-v2-phase2d-r1.js
+          git diff --check
+          python3 - <<'PY_QA'
+          from pathlib import Path
+          import json,re,subprocess
+          s=Path('app-ui-v2-phase2d-r1.js').read_text(encoding='utf-8')
+          h=Path('index.html').read_text(encoding='utf-8')
+          m=re.search(r'const ccDemoWorkerInventory = (\{[^\n]*\});',s)
+          assert m, 'Inventory not found'
+          d=json.loads(m.group(1))
+          assert len(d)==58 and d['GREEN']['kind']=='linked' and d['STAY']['kind']=='review'
+          assert d['HAIR']['workers']==['dpro-hair-salon-line-api']
+          assert d['SALESNAVI']['kind']=='review' and d['IZAKAYA']['workers']==[]
+          assert all(re.fullmatch(r'[a-z0-9-]+',w) for v in d.values() for w in v['workers'])
+          assert h.count('id="product-panel-demo-workers"')==1
+          assert h.count('data-product-tab="demo-workers"')==1
+          assert 'renderDemoWorkerInventory();' in s
+          assert 'function installClientDetailEditors(detail)' in s, 'Previous customer editor must be preserved'
+          files=set(subprocess.check_output(['git','diff','--name-only'],text=True).splitlines())
+          assert files <= {'app-ui-v2-phase2d-r1.js','index.html'},files
+          print('PASS: source syntax, inventory shape, previous customer editor and limited change scope. Authenticated browser QA not performed.')
+          PY_QA
+          git diff --stat
+      - name: Commit verified source (opt-in)
+        if: ${{ inputs.apply == true }}
+        run: |
+          if git diff --quiet; then exit 0; fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add app-ui-v2-phase2d-r1.js index.html
+          git commit -m 'DPRO CC: add DEMO Worker inventory and evidence labels'
+          git push origin HEAD:main
