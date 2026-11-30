@@ -1,0 +1,72 @@
+name: DPRO HAIR SALON 表示区分 CC
+on:
+  workflow_dispatch:
+    inputs:
+      apply:
+        description: '検査合格後にmainへ反映する（falseは検査のみ）'
+        required: true
+        type: boolean
+        default: false
+permissions:
+  contents: write
+concurrency:
+  group: dpro-hair-salon-distinction-r1
+  cancel-in-progress: false
+jobs:
+  patch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Guarded display patch and QA
+        shell: bash
+        run: |
+          python3 - <<'PY_PATCH'
+          from pathlib import Path
+          import re,json,subprocess
+
+          def once(s,a,b):
+              assert s.count(a)==1, 'Unexpected source anchor: '+a[:120]
+              return s.replace(a,b,1)
+          def edit(path, fn):
+              p=Path(path); s=p.read_text(encoding='utf-8'); new=fn(s)
+              if new!=s: p.write_text(new,encoding='utf-8')
+              return new
+          def patch_js(s):
+              s=once(s,'  function filteredProducts(){','  // DPRO_HAIR_SALON_DISTINCTION_R1\n  function ccProductDisplayName(x){return x.system_code==="HAIR"?"美容室・理容室（多機能版）":x.system_code==="SALON"?"美容サロン（予約簡易版）":(x.product_name||x.system_code);}\n  function ccProductSalesNote(x){return x.system_code==="HAIR"?"予約・美容カルテ・薬剤写真・再来店":x.system_code==="SALON"?"美容室・理容室にも。予約・受付・スタッフ管理":"";}\n  function filteredProducts(){')
+              s=once(s,'${x.product_name} ${x.system_code} ${x.product_code}','${x.product_name} ${ccProductDisplayName(x)} ${ccProductSalesNote(x)} ${x.system_code} ${x.product_code}')
+              s=once(s,'${escapeHtml(x.product_name||x.system_code)}','${escapeHtml(ccProductDisplayName(x))}${ccProductSalesNote(x)?`<br><span class="client-code">${escapeHtml(ccProductSalesNote(x))}</span>`:""}')
+              s=once(s,'${escapeHtml(x.product_name)}</strong><br><span class="client-code">${escapeHtml(x.system_code)}</span>','${escapeHtml(ccProductDisplayName(x))}</strong><br><span class="client-code">${escapeHtml(x.system_code)}</span>${ccProductSalesNote(x)?`<br><span class="client-code">${escapeHtml(ccProductSalesNote(x))}</span>`:""}')
+              s=once(s,'${escapeHtml(x.product_name)}</strong><br>${escapeHtml(x.system_code)}','${escapeHtml(ccProductDisplayName(x))}</strong><br>${escapeHtml(x.system_code)}')
+              return s
+          p='app-ui-v2-phase2d-r1.js'
+          if 'DPRO_HAIR_SALON_DISTINCTION_R1' not in Path(p).read_text(encoding='utf-8'):
+              edit(p,patch_js)
+              def bump(s):
+                  s,n=re.subn(r'(app-ui-v2-phase2d-r1\.js\?v=)[^"\s]+',r'\g<1>CONTROL-CENTER-HAIR-SALON-DISTINCTION-R1-20261130',s);assert n==1
+                  return s
+              edit('index.html',bump)
+          s=Path(p).read_text(encoding='utf-8');assert 'function ccProductDisplayName' in s and 'function installClientDetailEditors(detail)' in s and 'DPRO_CC_PAGES_INVENTORY_R2' in s
+          assert '美容室・理容室（多機能版）' in s and '美容サロン（予約簡易版）' in s
+
+          changed=set(subprocess.check_output(['git','diff','--name-only'],text=True).splitlines())
+          assert changed <= {'app-ui-v2-phase2d-r1.js', 'index.html'} ,changed
+          print('PASS: limited changes, guarded source checks; public/authenticated browser QA not performed')
+          PY_PATCH
+          node --check app-ui-v2-phase2d-r1.js
+          git diff --check
+          git diff --stat
+      - name: Commit verified display files
+        if: ${{ inputs.apply == true }}
+        shell: bash
+        run: |
+          if git diff --quiet; then exit 0; fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -- app-ui-v2-phase2d-r1.js index.html
+          git commit -m 'DPRO: clarify HAIR and SALON product distinction'
+          git push origin HEAD:main
