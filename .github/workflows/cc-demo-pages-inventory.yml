@@ -1,0 +1,88 @@
+name: DPRO CC Pages Functions表示修正
+on:
+  workflow_dispatch:
+    inputs:
+      apply:
+        description: '検査合格後にmainへ反映する（falseは検査のみ）'
+        required: true
+        type: boolean
+        default: false
+permissions:
+  contents: write
+concurrency:
+  group: dpro-cc-demo-worker-inventory
+  cancel-in-progress: false
+jobs:
+  patch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Apply guarded Pages inventory patch
+        shell: bash
+        run: |
+          python3 - <<'PY_PATCH'
+          from pathlib import Path
+          import json,re
+          p=Path('app-ui-v2-phase2d-r1.js'); hp=Path('index.html')
+          s=p.read_text(encoding='utf-8'); h=hp.read_text(encoding='utf-8')
+          def once(t,a,b):
+              assert t.count(a)==1, 'Unexpected anchor: '+a[:100]
+              return t.replace(a,b,1)
+          marker='DPRO_CC_PAGES_INVENTORY_R2'
+          if marker not in s:
+              m=re.search(r'const ccDemoWorkerInventory = (\{[^\n]*\});',s)
+              assert m,'inventory missing'
+              d=json.loads(m.group(1)); assert len(d)==58 and d['IZAKAYA']['kind']=='review' and d['IZAKAYA']['workers']==[]
+              d['IZAKAYA']={'kind':'pages','workers':[],'pagesProject':'izakaya-liff-demo','note':'Pages Functions（functions/api/）。公開DEMOは模擬API。Cloudflare Pages実登録・11/27デプロイ成功を確認。'}
+              # Additional Pages frontends confirmed by both catalog DEMO URL and Cloudflare registration.
+              d['SALON']['pagesProject']='liff-salon-reserve'
+              d['SALESNAVI']['pagesProject']='dpro-salesnavi-demo'
+              s=s[:m.start(1)]+json.dumps(d,ensure_ascii=False,separators=(',',':'))+s[m.end(1):]
+              s=once(s,'  const ccDemoWorkerLabels = {linked:',f'  // {marker}\n  const ccDemoWorkerLabels = {{pages:"Pages Functions確認",linked:')
+              s=once(s,'''    if(!info.workers.length) return '<span class="client-code">未特定</span>';
+              return info.workers.map(name => {''','''    const pagesName=info.pagesProject;
+              const pagesLink=typeof pagesName==='string'&&/^[a-z0-9-]+$/.test(pagesName)?`<div style="margin:4px 0;overflow-wrap:anywhere"><strong>${escapeHtml(pagesName)}</strong><br><span class="client-code">${info.kind==='pages'?'Pages Functions／公開DEMOは模擬API':'Pages（DEMO公開先）'}</span><br><a class="small-link" href="https://dash.cloudflare.com/705fc69519c26f8be42752463a76162c/pages/view/${encodeURIComponent(pagesName)}" target="_blank" rel="noopener noreferrer">Cloudflare Pages管理</a></div>`:'';
+              if(!info.workers.length) return pagesLink || '<span class="client-code">未特定</span>';
+              return pagesLink+info.workers.map(name => {''')
+              s=once(s,"info.kind==='linked'?'green':info.kind==='source'?'blue':'amber'","info.kind==='linked'||info.kind==='pages'?'green':info.kind==='source'?'blue':'amber'")
+              s=once(s,"info.kind==='linked'?'台帳上のDEMO接続。実操作未確認':'実際のDEMO接続は未確認'","info.kind==='pages'?'公開DEMOは模擬API（ソース確認）。実操作未確認':info.kind==='linked'?'台帳上のDEMO接続。実操作未確認':'実際のDEMO接続は未確認'")
+              assert s.count('<th>Worker名・管理</th>')==2
+              s=s.replace('<th>Worker名・管理</th>','<th>Worker／Pages名・管理</th>')
+              s=once(s,'${ccDemoWorkerInfo(x.system_code).workers.join(" ")}`.toLowerCase().includes(q)','${ccDemoWorkerInfo(x.system_code).workers.join(" ")} ${ccDemoWorkerInfo(x.system_code).pagesProject||""}`.toLowerCase().includes(q)')
+              s=once(s,'Cloudflare登録名の照合日：2026/11/30（89 Worker）。','Cloudflare登録名の照合日：2026/11/30（89 Worker・12 Pagesプロジェクト）。Pagesは登録と公開先を確認したものを表示します。')
+              h=once(h,'placeholder="製品名・コード・Worker名で検索"','placeholder="製品名・コード・Worker・Pages名で検索"')
+              h=once(h,'app-ui-v2-phase2d-r1.js?v=CONTROL-CENTER-DEMO-WORKER-INVENTORY-R1-20261130','app-ui-v2-phase2d-r1.js?v=CONTROL-CENTER-DEMO-PAGES-INVENTORY-R2-20261130')
+              p.write_text(s,encoding='utf-8'); hp.write_text(h,encoding='utf-8')
+          assert marker in s and 'CONTROL-CENTER-DEMO-PAGES-INVENTORY-R2-20261130' in h
+          assert 'function installClientDetailEditors(detail)' in s
+          m=re.search(r'const ccDemoWorkerInventory = (\{[^\n]*\});',s); d=json.loads(m.group(1))
+          assert len(d)==58 and d['IZAKAYA']['kind']=='pages' and d['IZAKAYA']['pagesProject']=='izakaya-liff-demo' and d['IZAKAYA']['workers']==[]
+          assert d['SALON']['workers']==['dpro-salon-line-api'] and d['SALESNAVI']['kind']=='review'
+          print('PASS: IZAKAYA Pages, SALON/SALESNAVI frontend links, 58 rows and prior editor preserved')
+          PY_PATCH
+      - name: Verify source and scope
+        shell: bash
+        run: |
+          node --check app-ui-v2-phase2d-r1.js
+          git diff --check
+          python3 - <<'PY_QA'
+          import subprocess
+          files=set(subprocess.check_output(['git','diff','--name-only'],text=True).splitlines())
+          assert files <= {'app-ui-v2-phase2d-r1.js','index.html'},files
+          print('PASS: only intended UI files changed; authenticated browser QA not performed')
+          PY_QA
+          git diff --stat
+      - name: Commit verified source
+        if: ${{ inputs.apply == true }}
+        run: |
+          if git diff --quiet; then exit 0; fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add app-ui-v2-phase2d-r1.js index.html
+          git commit -m 'DPRO CC: show IZAKAYA Pages Functions and confirmed Pages links'
+          git push origin HEAD:main
