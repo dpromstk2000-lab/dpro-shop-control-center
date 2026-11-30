@@ -14,19 +14,14 @@
   <link rel="stylesheet" href="app.css">
   <script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script defer src="config.js?v=CONTROL-CENTER-PRODUCT-COUNT-R1-20261130"></script>
-  <script defer src="app-ui-v2-phase2d-r1.js?v=CONTROL-CENTER-PRODUCT-COUNT-R1-20261130"></script>
+  <script defer src="app-ui-v2-phase2d-r1.js?v=CONTROL-CENTER-PRODUCT-CATALOG-UNIFIED-R2-20261130"></script>
   <script defer src="control-center-infra-tabs-r81.js?v=CONTROL-CENTER-INFRA-TABS-R81-1-20261006"></script>
 <style id="cc-product-count-r1-style">
     #productCountNote{font-size:13px;line-height:1.7;margin:10px 0}
-    #productSupplementalBoard{margin-bottom:12px;padding:16px}
-    #productSupplementalBoard[hidden]{display:none!important}
-    .cc-catalog-supp-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:10px}
-    .cc-catalog-supp-card{border:1px solid #dce7e2;border-radius:10px;padding:12px;display:flex;flex-direction:column;gap:6px;min-width:0}
-    .cc-catalog-supp-card strong{font-size:15px;color:#164b37;overflow-wrap:anywhere}
-    .cc-catalog-supp-links{display:flex;gap:8px;flex-wrap:wrap}
     #productCatalogBoard{max-height:65vh;overflow:auto}
     #productCatalogBoard th{position:sticky;top:0;z-index:2;background:#f5f8f6}
     #productCatalogBoard td{font-size:12px;line-height:1.55}
+    #productCatalogBoard .cc-catalog-pending-row td{background:#fffcf5}
     @media(max-width:700px){#productCatalogBoard{max-height:68vh}#productCountNote{font-size:12px}}
     </style></head>
 <body>
@@ -379,7 +374,7 @@
             <button class="product-tab" type="button" data-product-tab="standard">共通アダプター標準</button>
             <button class="product-tab" type="button" data-product-tab="rollout">契約時ブラッシュアップ</button>
           </div>
-          <section id="product-panel-catalog" class="product-panel"><section id="productSupplementalBoard" class="panel" aria-live="polite" hidden></section><div id="productCatalogBoard" class="table-wrap" tabindex="0" aria-label="正式製品台帳・スクロールして全件確認"></div></section>
+          <section id="product-panel-catalog" class="product-panel"><div id="productCatalogBoard" class="table-wrap" tabindex="0" aria-label="全製品一覧・スクロールして全件確認"></div></section>
           <section id="product-panel-demo-workers" class="product-panel hidden"><article class="panel"><div class="panel-head"><div><h2>DEMO Worker一覧</h2><p>製品とWorkerの照合情報。本番顧客環境とは区別します。</p></div><a class="btn btn-secondary" href="https://dash.cloudflare.com/" target="_blank" rel="noopener noreferrer">Cloudflareを開く</a></div><div id="productDemoWorkerBoard" aria-live="polite"></div></article></section>
           <section id="product-panel-standard" class="product-panel hidden"><div id="productStandardBoard"></div></section>
           <section id="product-panel-rollout" class="product-panel hidden"><div id="productRolloutBoard" class="table-wrap"></div></section>
