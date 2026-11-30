@@ -1,0 +1,148 @@
+name: DPRO CC 製品台帳・件数ブラッシュアップ
+on:
+  workflow_dispatch:
+    inputs:
+      apply:
+        description: '検査合格後にmainへ反映する（falseは検査のみ）'
+        required: true
+        type: boolean
+        default: false
+permissions:
+  contents: write
+concurrency:
+  group: dpro-cc-product-count-r1
+  cancel-in-progress: false
+jobs:
+  patch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Guarded catalog display patch
+        shell: bash
+        run: |
+          python3 - <<'PY_PATCH'
+          from pathlib import Path
+          import re, subprocess
+
+          def once(s,a,b):
+              assert s.count(a)==1, f'Unexpected source anchor ({s.count(a)}): {a[:130]}'
+              return s.replace(a,b,1)
+
+          def edit(path,fn):
+              p=Path(path); s=p.read_text(encoding='utf-8'); new=fn(s)
+              if new!=s: p.write_text(new,encoding='utf-8')
+
+          HELPER=r'''  // DPRO_CC_PRODUCT_COUNT_R1: supplemental published products, never persisted as DB records.
+            const ccSupplementalProducts = [
+              {product_number:57,system_code:"MAINTENANCE",product_name:"設備保守・定期点検",category:"士業・企業支援",product_page_url:"https://dpromstk2000-lab.github.io/dpro-line-systems-site/maintenance.html",demo_url:"https://dpro-maintenance-r57-prod.dpromstk2000.workers.dev/try/",official_url:"https://dpro-shop.com/systems/maintenance.html"},
+              {product_number:58,system_code:"ORDER",product_name:"卸売受発注・担当者別管理",category:"士業・企業支援",product_page_url:"https://dpromstk2000-lab.github.io/dpro-line-systems-site/order.html",demo_url:"https://dpro-shop.com/order/demo.html",official_url:"https://dpro-shop.com/systems/order.html"},
+              {product_number:59,system_code:"CONSTRUCTION",product_name:"専門工事・現場管理",category:"住まい・建築",product_page_url:"https://dpromstk2000-lab.github.io/dpro-line-systems-site/systems/construction.html",demo_url:"https://dpromstk2000-lab.github.io/dpro-line-systems-site/demo-construction.html",official_url:"https://dpro-shop.com/systems/construction.html"}
+            ];
+            function ccSupplementalMissing(all=state.product.products||[]){
+              return ccSupplementalProducts.filter(x=>!all.some(y=>String(y.system_code||'').toUpperCase()===x.system_code));
+            }
+            function ccSupplementalFiltered(all=state.product.products||[]){
+              const q=String($("productSearch")?.value||"").trim().toLowerCase();
+              const cat=$("productCategoryFilter")?.value||"all", status=$("productStatusFilter")?.value||"all";
+              return ccSupplementalMissing(all).filter(x=>(status==="all"||status==="catalog_pending")&&(cat==="all"||x.category===cat)&&(!q||`${x.product_number} ${x.system_code} ${x.product_name} ${x.category} ${ccDemoWorkerInfo(x.system_code).workers.join(" ")}`.toLowerCase().includes(q)));
+            }
+            function ccRenderSupplementalCatalog(rows){
+              const board=$("productSupplementalBoard");if(!board)return;
+              board.hidden=!rows.length;
+              board.innerHTML=rows.length?`<h2 style="font-size:16px;margin:0 0 8px">商用準備中・正式台帳未登録（${rows.length}件）</h2><p style="margin:0 0 10px">公開サイト掲載を確認した製品です。正式台帳登録・FINAL LOCK・本番連動の完了とは区別します。</p><div class="cc-catalog-supp-grid">${rows.map(x=>`<article class="cc-catalog-supp-card"><span class="client-code">#${x.product_number} / ${escapeHtml(x.system_code)}</span><strong>${escapeHtml(x.product_name)}</strong><span>${escapeHtml(x.category)}｜商用準備中</span><div class="cc-catalog-supp-links"><a class="small-link" href="${escapeHtml(x.official_url)}" target="_blank" rel="noopener noreferrer">公式紹介</a><a class="small-link" href="${escapeHtml(x.product_page_url)}" target="_blank" rel="noopener noreferrer">製品ページ</a><a class="small-link" href="${escapeHtml(x.demo_url)}" target="_blank" rel="noopener noreferrer">LIVE DEMO</a></div></article>`).join("")}</div>`:"";
+            }
+          '''
+
+          def app(s):
+              if 'DPRO_CC_PRODUCT_COUNT_R1' in s: return s
+              s=once(s,'  function renderProductOverview(){',HELPER+'  function renderProductOverview(){')
+              s=once(s,'    const s=state.product.summary||{};\n    const metrics=[','''    const s=state.product.summary||{};
+              const registered=state.product.products||[], supplemental=ccSupplementalMissing(registered);
+              const knownCount=registered.length+supplemental.length;
+              const maxNumber=Math.max(0,...registered.map(x=>Number(x.product_number)||0),...supplemental.map(x=>x.product_number));
+              const has56=[...registered,...supplemental].some(x=>Number(x.product_number)===56);
+              const note=$("productCountNote");if(note)note.textContent=`確認済み ${knownCount}製品（正式台帳 ${registered.length}・台帳未登録 ${supplemental.length}）。最新確認番号 #${maxNumber}。${has56?"":"No.56は製品名・登録記録未特定のため集計外。"} 完成・FINAL LOCK・商用本番連動は別の指標です。`;
+              const metrics=[''')
+              s=once(s,'[s.catalog_products||0,"製品台帳","現行DPRO製品"],','[knownCount,"確認済み製品","正式台帳＋掲載確認済み"],\n      [registered.length,"正式台帳","登録済み製品"],\n      [supplemental.length,"商用準備・未登録","公開掲載済み・正式登録待ち"],')
+              s=once(s,'[s.completed_products||0,"完成製品","標準製品の完成数・導入判定は別"],','[s.completed_products||0,"台帳上の完成","FINAL LOCK・本番連動とは別"],')
+              s=once(s,'    const categories=[...new Set(state.product.products.map(x=>x.category).filter(Boolean))];','    const categories=[...new Set([...registered,...supplemental].map(x=>x.category).filter(Boolean))];')
+              s=once(s,'    const rows=filteredProducts();$("productResultCount").textContent=`${rows.length}件を表示`;','    const rows=filteredProducts(), supplemental=ccSupplementalFiltered();$("productResultCount").textContent=`正式台帳 ${rows.length}件＋未登録 ${supplemental.length}件`;\n    ccRenderSupplementalCatalog(supplemental);')
+              s=once(s,"    const missing=['MAINTENANCE','ORDER','CONSTRUCTION'].filter(code=>!all.some(x=>x.system_code===code)).filter(code=>!q||`${code} ${ccDemoWorkerInfo(code).workers.join(' ')}`.toLowerCase().includes(q));","    const missing=ccSupplementalFiltered(all).map(x=>x.system_code);")
+              s=once(s,"${missing.map(code=>row({system_code:code},ccDemoWorkerInfo(code))).join('')}","${missing.map(code=>row(ccSupplementalProducts.find(x=>x.system_code===code),ccDemoWorkerInfo(code))).join('')}")
+              s=once(s,'51製品台帳・共通アダプター・契約時適用','製品台帳・商用準備・共通アダプター')
+              return s
+
+          def html(s):
+              if 'id="productCountNote"' in s:return s
+              s=once(s,'51製品を一斉改修せず、契約時に同じ共通アダプターでCONTROL CENTERへ接続します。','登録済み製品・商用準備中・本番連動を区別して管理します。')
+              s=once(s,'<div id="productMetricGrid" class="metric-grid product-metrics" aria-live="polite"></div>','<div id="productMetricGrid" class="metric-grid product-metrics" aria-live="polite"></div>\n          <p id="productCountNote" class="automation-note" aria-live="polite">製品数を取得しています…</p>')
+              s=once(s,'<select id="productStatusFilter"><option value="all">すべての連動状態</option>','<select id="productStatusFilter"><option value="all">すべての連動状態</option><option value="catalog_pending">商用準備・台帳未登録</option><option value="not_assessed">未評価</option>')
+              s=once(s,'<section id="product-panel-catalog" class="product-panel"><div id="productCatalogBoard" class="table-wrap"></div></section>','<section id="product-panel-catalog" class="product-panel"><section id="productSupplementalBoard" class="panel" aria-live="polite" hidden></section><div id="productCatalogBoard" class="table-wrap" tabindex="0" aria-label="正式製品台帳・スクロールして全件確認"></div></section>')
+              s=once(s,'<section class="panel" aria-labelledby="taxOfficialDemoHeading">','<details class="panel" aria-labelledby="taxOfficialDemoHeading"><summary style="cursor:pointer;font-weight:700">税理士（DPRO TAX）公式紹介・体験デモを開く</summary>')
+              s=once(s,'          </section>\n          <div class="product-toolbar">','          </details>\n          <div class="product-toolbar">')
+              s=once(s,'</head>','''<style id="cc-product-count-r1-style">
+              #productCountNote{font-size:13px;line-height:1.7;margin:10px 0}
+              #productSupplementalBoard{margin-bottom:12px;padding:16px}
+              #productSupplementalBoard[hidden]{display:none!important}
+              .cc-catalog-supp-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:10px}
+              .cc-catalog-supp-card{border:1px solid #dce7e2;border-radius:10px;padding:12px;display:flex;flex-direction:column;gap:6px;min-width:0}
+              .cc-catalog-supp-card strong{font-size:15px;color:#164b37;overflow-wrap:anywhere}
+              .cc-catalog-supp-links{display:flex;gap:8px;flex-wrap:wrap}
+              #productCatalogBoard{max-height:65vh;overflow:auto}
+              #productCatalogBoard th{position:sticky;top:0;z-index:2;background:#f5f8f6}
+              #productCatalogBoard td{font-size:12px;line-height:1.55}
+              @media(max-width:700px){#productCatalogBoard{max-height:68vh}#productCountNote{font-size:12px}}
+              </style></head>''')
+              s,n=re.subn(r'(app-ui-v2-phase2d-r1\.js\?v=)[^"\s]+',r'\g<1>CONTROL-CENTER-PRODUCT-COUNT-R1-20261130',s);assert n==1
+              s,n=re.subn(r'(config\.js\?v=)[^"\s]+',r'\g<1>CONTROL-CENTER-PRODUCT-COUNT-R1-20261130',s);assert n==1
+              return s
+
+          def ready(s):
+              s=once(s,'51管理対象を契約前にREADY監査し、契約後は顧客固有設定と本番準備へ進めます。','登録済み製品・商用準備中・本番連動を区別して管理します。')
+              return once(s,'51製品台帳','製品台帳')
+
+          def workstream(s):
+              s=once(s,'51製品 正式基準・TUTORIAL参照状態','正式台帳のFINAL LOCK・TUTORIAL参照状態')
+              s=once(s,'${locked}/51','${locked}/${rows.length}')
+              s=once(s,'${synced}/51','${synced}/${rows.length}')
+              s=once(s,'51製品を一斉改修せず','登録済み製品を一斉改修せず')
+              s=once(s,'<div class="cc4r2-table"><table>','<details><summary style="cursor:pointer;font-weight:700;margin:8px 0">正式基準の詳細一覧（${rows.length}件）を開く</summary><div class="cc4r2-table"><table>')
+              s=once(s,'</tbody></table></div>`;','</tbody></table></div></details>`;')
+              s=once(s,'TUTORIAL進捗同期済み','TUTORIAL参照同期済み（未同期≠未制作）')
+              return s
+
+          FILES={'app-ui-v2-phase2d-r1.js','index.html','center-product-ready-v1.js','center4-workstream-status.js','center4-product-features.js','config.js'}
+          if 'DPRO_CC_PRODUCT_COUNT_R1' not in Path('app-ui-v2-phase2d-r1.js').read_text(encoding='utf-8'):
+              edit('app-ui-v2-phase2d-r1.js',app);edit('index.html',html);edit('center-product-ready-v1.js',ready);edit('center4-workstream-status.js',workstream)
+              edit('center4-product-features.js',lambda s:once(once(s,'./center-product-ready-v1.js?v=CONTROL-CENTER-PRODUCT-READY-V1.1-UX-20260820','./center-product-ready-v1.js?v=PRODUCT-COUNT-R1-20261130'),'./center4-workstream-status.js?v=CONTROL-CENTER-4-R2-20260827','./center4-workstream-status.js?v=PRODUCT-COUNT-R1-20261130'))
+              edit('config.js',lambda s:once(s,'./center4-product-features.js?v=CONTROL-CENTER-16-CENTER4','./center4-product-features.js?v=PRODUCT-COUNT-R1-20261130'))
+          app_s=Path('app-ui-v2-phase2d-r1.js').read_text(encoding='utf-8'); h=Path('index.html').read_text(encoding='utf-8'); w=Path('center4-workstream-status.js').read_text(encoding='utf-8'); r=Path('center-product-ready-v1.js').read_text(encoding='utf-8')
+          assert all(t in app_s for t in ['DPRO_CC_PRODUCT_COUNT_R1','DPRO_HAIR_SALON_DISTINCTION_R1','DPRO_CC_PAGES_INVENTORY_R2','function installClientDetailEditors(detail)','ccSupplementalFiltered(all)'])
+          assert h.count('id="productSupplementalBoard"')==1 and h.count('id="productCountNote"')==1
+          assert 'catalog_pending' in h and '${locked}/${rows.length}' in w and '${synced}/${rows.length}' in w
+          assert '${locked}/51' not in w and '${synced}/51' not in w and '51製品台帳' not in r
+          assert 'PRODUCT-COUNT-R1-20261130' in Path('config.js').read_text() and 'PRODUCT-COUNT-R1-20261130' in Path('center4-product-features.js').read_text()
+          changed=set(subprocess.check_output(['git','diff','--name-only'],text=True).splitlines());assert changed<=FILES,changed
+          print('PASS: guarded patch, dynamic denominators, prior features, six-file change scope. No database writes or authenticated browser QA.')
+          PY_PATCH
+      - name: Verify source and scope
+        shell: bash
+        run: |
+          for f in app-ui-v2-phase2d-r1.js center-product-ready-v1.js center4-workstream-status.js center4-product-features.js config.js; do node --check "$f"; done
+          git diff --check
+          git diff --stat
+      - name: Commit verified source
+        if: ${{ inputs.apply == true }}
+        shell: bash
+        run: |
+          if git diff --quiet; then exit 0; fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -- app-ui-v2-phase2d-r1.js index.html center-product-ready-v1.js center4-workstream-status.js center4-product-features.js config.js
+          git commit -m 'DPRO CC: clarify catalog coverage and dynamic product counts'
+          git push origin HEAD:main
