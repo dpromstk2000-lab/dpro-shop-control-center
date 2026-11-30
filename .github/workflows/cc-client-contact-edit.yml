@@ -1,0 +1,147 @@
+name: DPRO CC 顧客連絡先編集
+on:
+  workflow_dispatch:
+    inputs:
+      apply:
+        description: '検査合格後にmainへ反映する（falseは検査のみ）'
+        required: true
+        type: boolean
+        default: false
+permissions:
+  contents: write
+concurrency:
+  group: dpro-cc-client-contact-edit
+  cancel-in-progress: false
+jobs:
+  patch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Apply guarded patch
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path('app-ui-v2-phase2d-r1.js')
+          s=p.read_text(encoding='utf-8')
+          marker='function installClientDetailEditors(detail)'
+          if marker in s:
+              print('Already applied; no change')
+              raise SystemExit(0)
+          def replace(a,b):
+              global s
+              assert s.count(a)==1, f'Unexpected source anchor: {a[:100]}'
+              s=s.replace(a,b,1)
+          replace('${contact.phone || "電話未登録"}`','${contact.phone || "電話未登録"}・携帯 ${contact.metadata?.mobile_phone || "未登録"}`')
+          replace('<section class="detail-section"><h2>基本情報</h2>','<section class="detail-section" id="ccClientBasic"><h2>基本情報</h2>')
+          replace('<div class="definition"><dt>電話番号</dt><dd>${escapeHtml(c.main_phone || "未登録")}</dd></div>','<div class="definition"><dt>固定電話</dt><dd>${escapeHtml(c.main_phone || "未登録")}</dd></div>\n          <div class="definition"><dt>携帯電話（主担当）</dt><dd>${escapeHtml((detail.contacts || []).find(x => x.is_primary && x.status === "active")?.metadata?.mobile_phone || "未登録")}</dd></div>')
+          replace('<section class="detail-section"><h2>拠点</h2>','<section class="detail-section" id="ccClientSites"><h2>拠点</h2>')
+          replace('<section class="detail-section"><h2>担当者・連絡先</h2>','<section class="detail-section" id="ccClientContacts"><h2>担当者・連絡先</h2>')
+          replace('      </div>`;\n  }\n\n  function canEditLineOperations()',r'''      </div>`;
+            installClientDetailEditors(detail);
+          }
+
+          // Use existing authenticated RLS; mobile is separate contact metadata.
+          function installClientDetailEditors(detail) {
+            if (detail.client.is_demo || detail.client.archived_at || !["owner_admin","support","technical_admin"].includes(state.staff?.role_key)) return;
+            const field = (key,label,type="text",max=200) => ({key,label,type,max});
+            const basic=[field("main_phone","固定電話","tel",40),field("main_email","代表メール","email",254),field("internal_note","内部メモ","textarea",4000)];
+            const contacts=[field("display_name","担当者名"),field("email","担当者メール","email",254),field("phone","担当者電話","tel",40),field("mobile_phone","携帯電話","tel",20)];
+            const sites=[field("address","住所","text",500)];
+            const mount=(target,table,record,fields)=>{
+              if (!target || !record?.id || !record.updated_at) return;
+              const button=document.createElement("button");
+              button.type="button";button.className="mini-button";button.textContent="編集";target.appendChild(button);
+              button.addEventListener("click",()=>{
+                button.disabled=true;
+                const form=document.createElement("form");form.className="modal-form";form.style.marginTop="12px";
+                const inputs={};
+                fields.forEach(f=>{
+                  const label=document.createElement("label");label.style.display="block";label.textContent=f.label;
+                  const input=document.createElement(f.type==="textarea"?"textarea":"input");
+                  if(f.type!=="textarea")input.type=f.type;
+                  input.maxLength=f.max;input.style.width="100%";
+                  input.value=f.key==="mobile_phone"?(record.metadata?.mobile_phone||""):(record[f.key]||"");
+                  if(f.key==="display_name")input.required=true;
+                  label.appendChild(input);form.appendChild(label);inputs[f.key]=input;
+                });
+                const message=document.createElement("p");message.setAttribute("role","status");
+                const save=document.createElement("button");save.type="submit";save.className="btn btn-primary";save.textContent="保存";
+                const cancel=document.createElement("button");cancel.type="button";cancel.className="btn btn-secondary";cancel.textContent="取消";
+                const actions=document.createElement("div");actions.className="modal-actions";actions.append(save,cancel);
+                form.append(message,actions);target.appendChild(form);
+                cancel.addEventListener("click",()=>{form.remove();button.disabled=false;});
+                form.addEventListener("submit",async event=>{
+                  event.preventDefault();
+                  if(!["owner_admin","support","technical_admin"].includes(state.staff?.role_key)){message.textContent="編集権限がありません。";return;}
+                  const payload={};
+                  for(const f of fields){
+                    let value=inputs[f.key].value.trim();
+                    if(f.key==="display_name"&&!value){message.textContent="担当者名を入力してください。";return;}
+                    if(f.key==="mobile_phone"){
+                      if(value){const digits=value.replace(/[\s-]/g,"");if(!/^0[6789]0\d{8}$/.test(digits)){message.textContent="携帯電話番号を確認してください（11桁）。";return;}value=digits.slice(0,3)+"-"+digits.slice(3,7)+"-"+digits.slice(7);}
+                      if(value!==(record.metadata?.mobile_phone||"")){
+                        if(!record.metadata||typeof record.metadata!=="object"||Array.isArray(record.metadata)){message.textContent="連絡先データを確認してください。";return;}
+                        payload.metadata={...record.metadata};if(value)payload.metadata.mobile_phone=value;else delete payload.metadata.mobile_phone;
+                      }
+                    }else if(value!==(record[f.key]||"")){payload[f.key]=value||null;}
+                  }
+                  if(!Object.keys(payload).length){form.remove();button.disabled=false;return;}
+                  save.disabled=true;cancel.disabled=true;message.textContent="保存中…";
+                  try{
+                    payload.updated_at=new Date().toISOString();payload.updated_by=state.staff.id;
+                    let query=state.supabase.from(table).update(payload).eq("id",record.id).eq("updated_at",record.updated_at);
+                    if(table!=="cc_clients")query=query.eq("client_id",detail.client.id);else query=query.eq("is_demo",false);
+                    const {data,error}=await query.select("id").maybeSingle();
+                    if(error)throw error;if(!data?.id)throw new Error("変更が保存されませんでした。画面を開き直して確認してください。");
+                    message.textContent="保存しました。";await openClientDetail(detail.client.id);toast("顧客情報を保存しました。");
+                  }catch(error){message.textContent=error.message||"保存できませんでした。";save.disabled=false;cancel.disabled=false;}
+                });
+                Object.values(inputs)[0]?.focus();
+              });
+            };
+            mount($("ccClientBasic"),"cc_clients",detail.client,basic);
+            const contactCards=$$("#ccClientContacts .record");
+            (detail.contacts||[]).forEach((record,i)=>{if(record.status==="active")mount(contactCards[i],"cc_contacts",record,contacts);});
+            const siteCards=$$("#ccClientSites .record");
+            (detail.sites||[]).forEach((record,i)=>{if(!record.is_demo&&!record.archived_at)mount(siteCards[i],"cc_sites",record,sites);});
+          }
+
+          function canEditLineOperations()''')
+          p.write_text(s,encoding='utf-8')
+          html=Path('index.html')
+          h=html.read_text(encoding='utf-8')
+          import re
+          h,n=re.subn(r'(app-ui-v2-phase2d-r1\.js\?v=)[^"\s]+',r'\g<1>CONTROL-CENTER-CLIENT-CONTACT-EDIT-20261130',h)
+          assert n==1, 'Unexpected script reference'
+          html.write_text(h,encoding='utf-8')
+          PY
+      - name: Verify source and change scope
+        run: |
+          node --check app-ui-v2-phase2d-r1.js
+          git diff --check
+          git diff --stat
+          python3 - <<'PY'
+          from pathlib import Path
+          import subprocess
+          s=Path('app-ui-v2-phase2d-r1.js').read_text()
+          for term in ['function installClientDetailEditors(detail)','携帯電話（主担当）','metadata.mobile_phone','eq("updated_at",record.updated_at)','owner_admin','cc_contacts']:
+              assert term in s, term
+          files=set(subprocess.check_output(['git','diff','--name-only'],text=True).splitlines())
+          assert files <= {'app-ui-v2-phase2d-r1.js','index.html'}, files
+          print('Source checks PASS; authenticated browser QA not performed')
+          PY
+      - name: Commit verified source (opt-in)
+        if: ${{ inputs.apply == true }}
+        run: |
+          if git diff --quiet; then exit 0; fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add app-ui-v2-phase2d-r1.js index.html
+          git commit -m 'DPRO CC: customer contact editor and mobile display'
+          git push origin HEAD:main
